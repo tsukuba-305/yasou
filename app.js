@@ -1,7 +1,8 @@
 // ===== 設定（ここだけ書き換えればOK） =====
-const API_ENDPOINT = 'https://yasou-worker.yasou305.workers.dev/identify'; // ←デプロイ後に差し替え
+const API_ENDPOINT = 'https://yasou-worker.yasou305.workers.dev/identify';
 const APP_KEY = 'yasou0612';   // Workers の APP_KEY と同じ合言葉
 let USE_MOCK = false;           // true=ダミー動作 / false=本物のAPI（URLで ?mock=0 でも切替可）
+const MAXP = 3;                 // 送れる写真の最大枚数
 const qp = new URLSearchParams(location.search);
 if (qp.get('mock') === '0') USE_MOCK = false;
 if (qp.get('mock') === '1') USE_MOCK = true;
@@ -10,7 +11,25 @@ const $ = id => document.getElementById(id);
 const UNK = ['わからない', '未回答'];
 const TOX = ['トリカブト','ドクゼリ','ドクウツギ','スイセン','ヒガンバナ','キツネノボタン','ヨウシュヤマゴボウ','ハシリドコロ','バイケイソウ','ドクダミ似'];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const S = { img: null, q1: [], qs: [], ans: {}, base: [], used: false, res: null, idx: 0, phase: 'capture', retry: null };
+const S = { imgs: [], q1: [], qs: [], ans: {}, base: [], used: false, res: null, idx: 0, pick: null, phase: 'capture', retry: null };
+
+// ===== 見やすさ設定（文字サイズ・色）。端末に記憶 =====
+const SET_KEY = 'yasou_set';
+const FS_L = ['標準', '大', '特大'];
+const TH_L = [['light', '標準'], ['dark', 'ダーク'], ['hc', '高コントラスト']];
+let ST = {}; try { ST = JSON.parse(localStorage.getItem(SET_KEY)) || {}; } catch {}
+if (![0, 1, 2].includes(ST.fs)) ST.fs = 0;
+if (!TH_L.some(t => t[0] === ST.th)) ST.th = 'light';
+function applySet() {
+  document.documentElement.dataset.fs = ST.fs;
+  document.documentElement.dataset.th = ST.th;
+  $('fs').textContent = '文字：' + FS_L[ST.fs];
+  $('th').textContent = '色：' + TH_L.find(t => t[0] === ST.th)[1];
+  try { localStorage.setItem(SET_KEY, JSON.stringify(ST)); } catch {}
+}
+$('fs').onclick = () => { ST.fs = (ST.fs + 1) % 3; applySet(); };
+$('th').onclick = () => { const i = TH_L.findIndex(t => t[0] === ST.th); ST.th = TH_L[(i + 1) % 3][0]; applySet(); };
+applySet();
 
 // ===== 画面切り替え =====
 const PHASES = ['capture','loading','error','questions','result','history'];
@@ -39,10 +58,30 @@ function resize(src, max, q) {
   });
 }
 
-// ===== API通信（ここを差し替えポイントとして分離） =====
+// ===== 写真の追加・削除（最大3枚） =====
+function renderThumbs() {
+  $('thumbs').innerHTML = S.imgs.map((s, i) =>
+    `<div class="th"><img src="${s}" alt="写真${i + 1}"><button data-rm="${i}" aria-label="写真${i + 1}を削除">×</button></div>`).join('');
+  $('cnt').textContent = `写真 ${S.imgs.length}/${MAXP}枚`;
+  $('go').disabled = !S.imgs.length;
+  $('pickCam').disabled = $('pickGal').disabled = S.imgs.length >= MAXP;
+}
+async function addFiles(files) {
+  const room = MAXP - S.imgs.length;
+  if (files.length > room) alert(`写真は最大${MAXP}枚です。先頭の${room}枚だけ追加します`);
+  for (const f of files.slice(0, room)) {
+    const u = URL.createObjectURL(f);
+    try { S.imgs.push(await resize(u, 800, 0.75)); }
+    catch { alert('この画像は読み込めませんでした。別の画像を選んでください'); }
+    finally { URL.revokeObjectURL(u); }
+  }
+  renderThumbs();
+}
+
+// ===== API通信 =====
 async function callApi(payload) {
   if (USE_MOCK) return mockApi(payload);
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 30000);
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 45000);
   try {
     const r = await fetch(API_ENDPOINT, { method: 'POST', signal: ctl.signal,
       headers: { 'Content-Type': 'application/json', 'X-App-Key': APP_KEY }, body: JSON.stringify(payload) });
@@ -81,7 +120,7 @@ const fixQs = (list, max) => (list || []).slice(0, max).map(q => {
 // ===== フロー =====
 function start() {
   run(async () => {
-    const r = await callApi({ step: 'questions', image: S.img, month: new Date().getMonth() + 1, qa: [], forceFinal: false });
+    const r = await callApi({ step: 'questions', images: S.imgs, month: new Date().getMonth() + 1, qa: [], forceFinal: false });
     if (r.data.photo_ok === false) { alert(r.data.photo_advice || '撮り直してください'); show('capture'); return; }
     S.q1 = fixQs(r.data.questions, 3); resetQ(); show('questions');
   });
@@ -95,12 +134,33 @@ function submit(force) {
   const qa = S.base.concat(S.qs.map(q => ({ id: q.id, question: q.text, answer: S.ans[q.id] || '未回答', round: S.used ? 2 : 1 })));
   const forceFinal = force || S.used;
   run(async () => {
-    const r = await callApi({ step: 'judge', image: S.img, month: new Date().getMonth() + 1, qa, forceFinal });
+    const r = await callApi({ step: 'judge', images: S.imgs, month: new Date().getMonth() + 1, qa, forceFinal });
     if (r.type === 'followup' && !forceFinal) {
       S.base = qa; S.used = true; S.qs = fixQs(r.data.questions, 2); S.ans = {}; renderQs(); show('questions');
-    } else { S.res = r.data; S.idx = 0; await save(); renderResult(); show('result'); }
+    } else { S.res = r.data; S.idx = 0; S.pick = null; await save(); renderResult(); show('result'); }
   });
 }
+
+// ===== 見本写真（Wikipedia日本語版。無料・キー不要） =====
+const SAMPLE = new Map();
+function getSample(c) {
+  const key = (c.name_ja || '') + '|' + (c.scientific_name || '');
+  if (!SAMPLE.has(key)) SAMPLE.set(key, (async () => {
+    for (const t of [c.name_ja, c.scientific_name]) {
+      if (!t) continue;
+      try {
+        const r = await fetch('https://ja.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(t.trim().replace(/ /g, '_')));
+        if (!r.ok) continue;
+        const j = await r.json();
+        const src = j.thumbnail && j.thumbnail.source;
+        if (j.type !== 'disambiguation' && src && src.startsWith('https://')) return { img: src, page: j.content_urls?.desktop?.page || '' };
+      } catch (e) { console.warn(e); }
+    }
+    return null;
+  })());
+  return SAMPLE.get(key);
+}
+const gurl = x => 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent((x.name_ja || '') + ' 野草');
 
 // ===== 結果表示 =====
 const label = s => s >= 80 ? ['高い', ''] : s >= 50 ? ['中程度', 'mid'] : ['低い', 'low'];
@@ -116,16 +176,32 @@ function renderResult() {
   const [lb, cls] = label(r.confidence_score);
   if (multi) {
     h += `<p class="big">断定できません</p><p>可能性の高い順の候補です（確信度：<span class="label ${cls}">${lb}</span>）</p>`;
-    h += c.map(x => `<div class="card"><b>${x.rank}. ${esc(x.name_ja)}</b>（${esc(x.family_ja)}）<br><small>${esc(x.scientific_name)}</small></div>`).join('');
     $('next').hidden = true;
   } else {
     const x = c[S.idx] || c[0], [l2, c2] = label(x.score);
     h += `<p class="big">${esc(x.name_ja)}</p><p>${esc(x.family_ja)}　<small>${esc(x.scientific_name)}</small><br>${(x.aliases || []).length ? '別名：' + esc(x.aliases.join('、')) + '<br>' : ''}確信度：<span class="label ${c2}">${l2}</span></p>`;
     $('next').hidden = c.length < 2; $('next').textContent = S.idx === 0 ? '第2候補を見る' : '第1候補に戻る';
   }
+  // 見本写真と見比べて「これに近い」を選ぶ（選択は画面の強調表示のみ）
+  const cs = c.slice(0, 3);
+  h += '<h3>見本写真と見比べる</h3>';
+  if (S.pick != null && cs[S.pick]) h += `<p class="note">あなたが選んだ：${esc(cs[S.pick].name_ja)}</p>`;
+  h += cs.map((x, i) => {
+    const on = S.pick === i;
+    return `<div class="card${on ? ' sel' : ''}"><b>${i + 1}. ${esc(x.name_ja)}</b>（${esc(x.family_ja)}）<br><small>${esc(x.scientific_name)}</small>` +
+      `<div class="simg" id="simg${i}"><small>見本写真を読み込み中…</small></div>` +
+      `<button class="btn${on ? ' sel' : ''}" data-pick="${i}">${on ? '✔ これに近い（選択中）' : 'これに近い'}</button>` +
+      `<a class="btn" target="_blank" rel="noopener" href="${esc(gurl(x))}">🔍 Google画像検索で見る</a></div>`;
+  }).join('');
   h += '<h3>判断の理由</h3><ul>' + (r.reasoning || []).map(x => `<li>${esc(x)}</li>`).join('') + '</ul>';
   h += '<h3>似ている種との見分け方</h3>' + (r.lookalikes || []).map(x => `<div class="card"><b>${esc(x.name_ja)}</b><br>${esc(x.how_to_distinguish)}</div>`).join('');
   $('resBox').innerHTML = h;
+  cs.forEach((x, i) => getSample(x).then(s => {
+    const el = $('simg' + i); if (!el) return;
+    el.innerHTML = s ? `<img src="${esc(s.img)}" alt="${esc(x.name_ja)}の見本写真">` +
+      (s.page ? `<small>出典：<a href="${esc(s.page)}" target="_blank" rel="noopener">Wikipedia</a></small>` : '')
+      : '<small>見本写真が見つかりませんでした。下のボタンで検索できます</small>';
+  }));
 }
 
 // ===== 履歴（localStorage） =====
@@ -133,7 +209,7 @@ const HK = 'yasou_history';
 const loadH = () => { try { return JSON.parse(localStorage.getItem(HK)) || []; } catch { return []; } };
 const saveH = a => { try { localStorage.setItem(HK, JSON.stringify(a.slice(0, 30))); } catch (e) { console.warn(e); } };
 async function save() {
-  const thumb = await resize(S.img, 100, 0.5), c = (S.res.candidates || [])[0] || {};
+  const thumb = await resize(S.imgs[0], 100, 0.5), c = (S.res.candidates || [])[0] || {};
   const a = loadH(); a.unshift({ id: Date.now(), date: new Date().toLocaleString('ja-JP'), thumb, name: c.name_ja, family: c.family_ja, label: label(S.res.confidence_score)[0], result: S.res });
   saveH(a);
 }
@@ -145,12 +221,12 @@ function renderHist() {
 
 // ===== イベント =====
 $('mockBadge').hidden = !USE_MOCK;
-$('pick').onclick = () => $('file').click();
-$('file').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
-  try { S.img = await resize(URL.createObjectURL(f), 1000, 0.8); $('preview').src = S.img; $('preview').hidden = false; $('go').disabled = false; }
-  catch { alert('この画像は読み込めませんでした。別の画像を選んでください'); }
-};
+$('pickCam').onclick = () => $('fileCam').click();
+$('pickGal').onclick = () => $('fileGal').click();
+const onFiles = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) addFiles(fs); };
+$('fileCam').onchange = onFiles;
+$('fileGal').onchange = onFiles;
+$('thumbs').onclick = e => { const b = e.target.closest('[data-rm]'); if (!b) return; S.imgs.splice(+b.dataset.rm, 1); renderThumbs(); };
 $('go').onclick = start;
 $('qlist').onclick = e => { const b = e.target.closest('[data-q]'); if (!b) return; S.ans[b.dataset.q] = b.dataset.o; renderQs(); };
 $('submit').onclick = () => submit(false);
@@ -158,15 +234,20 @@ $('early').onclick = () => submit(true);
 $('retry').onclick = () => S.retry && S.retry();
 $('errBack').onclick = () => show('capture');
 $('next').onclick = () => { S.idx = S.idx ? 0 : 1; renderResult(); };
+$('resBox').onclick = e => {
+  const b = e.target.closest('[data-pick]'); if (!b) return;
+  const i = +b.dataset.pick; S.pick = S.pick === i ? null : i; renderResult();
+};
 $('redo').onclick = () => { if (S.q1.length) { resetQ(); show('questions'); } };
-$('again').onclick = () => { S.img = null; S.q1 = []; $('preview').hidden = true; $('go').disabled = true; $('file').value = ''; show('capture'); };
+$('again').onclick = () => { S.imgs = []; S.q1 = []; S.pick = null; renderThumbs(); show('capture'); };
 $('tMain').onclick = () => show(S.res && S.phase === 'history' ? 'result' : S.phase === 'history' ? 'capture' : S.phase);
 $('tHist').onclick = renderHist;
 $('hList').onclick = e => {
   const d = e.target.dataset.del; const a = loadH();
   if (d) { saveH(a.filter(x => String(x.id) !== d)); renderHist(); return; }
   const it = e.target.closest('[data-id]'); if (!it) return;
-  const x = a.find(y => String(y.id) === it.dataset.id); if (x) { S.res = x.result; S.idx = 0; S.base = []; S.qs = []; renderResult(); show('result'); }
+  const x = a.find(y => String(y.id) === it.dataset.id); if (x) { S.res = x.result; S.idx = 0; S.pick = null; S.base = []; S.qs = []; renderResult(); show('result'); }
 };
 $('hClear').onclick = () => { if (confirm('履歴をすべて削除しますか？')) { saveH([]); renderHist(); } };
+renderThumbs();
 show('capture');
