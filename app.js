@@ -1,7 +1,7 @@
 // ===== 設定（ここだけ書き換えればOK） =====
-const API_ENDPOINT = 'https://あなたのworker名.あなたのID.workers.dev/identify'; // ←デプロイ後に差し替え
-const APP_KEY = 'change-me';   // Workers の APP_KEY と同じ合言葉
-let USE_MOCK = true;           // true=ダミー動作 / false=本物のAPI（URLで ?mock=0 でも切替可）
+const API_ENDPOINT = 'https://yasou-worker.yasou305.workers.dev/identify'; // ←デプロイ後に差し替え
+const APP_KEY = 'yasou0612';   // Workers の APP_KEY と同じ合言葉
+let USE_MOCK = false;           // true=ダミー動作 / false=本物のAPI（URLで ?mock=0 でも切替可）
 const qp = new URLSearchParams(location.search);
 if (qp.get('mock') === '0') USE_MOCK = false;
 if (qp.get('mock') === '1') USE_MOCK = true;
