@@ -3,16 +3,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>野草しらべ</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header>野草しらべ<span id="mockBadge" hidden>モック</span></header>
+<header><span>野草しらべ<span id="mockBadge" hidden>モック</span></span>
+ <span class="hbtns"><button id="fs">文字</button><button id="th">色</button></span></header>
 <main>
  <section id="capture">
-  <p class="guide">📷 葉・茎・花（あれば）がはっきり写る距離で撮る<br>🌱 主役の株を画面の中央に</p>
-  <img id="preview" alt="" hidden>
-  <input id="file" type="file" accept="image/*" capture="environment" hidden>
-  <button class="btn" id="pick">写真を撮る・選ぶ</button>
+  <p class="guide">📷 ①全体 ②葉 ③花（あれば）の順に撮る<br>🌱 主役の草を画面の中央に<br>🍃 葉の付け根も写す</p>
+  <p id="cnt" class="cnt">写真 0/3枚</p>
+  <div id="thumbs"></div>
+  <div class="row">
+   <button class="btn" id="pickCam">📷 撮影</button>
+   <button class="btn" id="pickGal">🖼 ギャラリー</button>
+  </div>
+  <input id="fileCam" type="file" accept="image/*" capture="environment" hidden>
+  <input id="fileGal" type="file" accept="image/*" multiple hidden>
   <button class="btn main" id="go" disabled>この写真で調べる</button>
  </section>
- <section id="loading" hidden><p class="center">AIが調べています…<br>（10〜20秒ほど）</p></section>
+ <section id="loading" hidden><p class="center">AIが調べています…<br>（10〜30秒ほど）</p></section>
  <section id="error" hidden><p class="err">通信に失敗しました。電波の良い場所で再試行してください</p>
   <button class="btn main" id="retry">再試行</button><button class="btn" id="errBack">最初に戻る</button></section>
  <section id="questions" hidden>
