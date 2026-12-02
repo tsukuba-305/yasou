@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>野草しらべ</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>野草しらべ<span id="mockBadge" hidden>モック</span></header>
+<main>
+ <section id="capture">
+  <p class="guide">📷 葉・茎・花（あれば）がはっきり写る距離で撮る<br>🌱 主役の株を画面の中央に</p>
+  <img id="preview" alt="" hidden>
+  <input id="file" type="file" accept="image/*" capture="environment" hidden>
+  <button class="btn" id="pick">写真を撮る・選ぶ</button>
+  <button class="btn main" id="go" disabled>この写真で調べる</button>
+ </section>
+ <section id="loading" hidden><p class="center">AIが調べています…<br>（10〜20秒ほど）</p></section>
+ <section id="error" hidden><p class="err">通信に失敗しました。電波の良い場所で再試行してください</p>
+  <button class="btn main" id="retry">再試行</button><button class="btn" id="errBack">最初に戻る</button></section>
+ <section id="questions" hidden>
+  <p class="note" id="qnote">写真の中央〜手前に写っている主役の株について答えてください</p>
+  <div id="qlist"></div>
+  <button class="btn" id="early" hidden>ここまでの情報で判定する</button>
+ </section>
+ <section id="result" hidden><div id="resBox"></div>
+  <button class="btn" id="next">第2候補を見る</button>
+  <button class="btn" id="redo">回答をやり直す</button>
+  <button class="btn" id="again">別の草を調べる</button></section>
+ <section id="history" hidden><div id="hList"></div><button class="btn" id="hClear">履歴をすべて削除</button></section>
+ <p class="disc">※AIによる推定であり、食用・薬用の判断には絶対に使用しないでください。</p>
+</main>
+<div id="bar"><button class="btn main" id="submit" hidden>この内容で判定する</button></div>
+<nav><button id="tMain" class="on">調べる</button><button id="tHist">履歴</button></nav>
+<script src="app.js"></script></body></html>
